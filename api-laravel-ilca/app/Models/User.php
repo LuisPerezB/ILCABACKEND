@@ -53,6 +53,8 @@ class User extends Authenticatable implements JWTSubject
     protected $hidden = [
         'password',
         'remember_token',
+        'session_id',
+
     ];
 
     protected $dates = ['deleted_at'];
