@@ -40,7 +40,7 @@ class ForgotPasswordController extends Controller
             return response()->json(['error' => 'El usuario se ha eliminado.']);
         else if (!empty($user->bloqueo == 1))
             return response()->json(['error' => 'El usuario esta bloqueado']);
-        return response()->json(['error' => 'El usuario no existe.']);
+        //return response()->json(['error' => 'El usuario no existe.']);
     }
 
 

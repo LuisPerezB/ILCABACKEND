@@ -7,6 +7,8 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Tymon\JWTAuth\Facades\JWTAuth;
 use App\Models\User;
+use Tymon\JWTAuth\Exceptions\TokenInvalidException;
+use Tymon\JWTAuth\Exceptions\TokenExpiredException;
 
 //namespace App\Http\Controllers;
 
@@ -21,8 +23,10 @@ class LoginController extends Controller
         try {
             $request->validate([
                 'email' => 'required|email',
-                'password' => 'required|string',
-                'flag_inicio_sesion' => 'required|integer' /// SI ES 1 ES TIPO CIERRE SESION SI ES 0 ES TIPO INICIO SESION
+                'password' => 'required|string', //,
+                'confirmar' => 'nullable|string' //,
+
+                //'flag_inicio_sesion' => 'required|integer' /// SI ES 1 ES TIPO CIERRE SESION SI ES 0 ES TIPO INICIO SESION
             ]);
             // Buscar usuario por email
             $user = User::where('email', $request->email)
@@ -33,34 +37,71 @@ class LoginController extends Controller
 
             //dd($user);
             if (!$user) {
-                return response()->json(['error' => 'Usuario no encontrado'], 404);
+                return response()->json([
+                    'status' => 'user_not_found',
+                    'message' => 'Usuario no encontrado'
+                ], 404);
             }
+
+            if (!Hash::check($request->password, $user->password)) {
+                return response()->json([
+                    'status' => 'password_incorrect',
+                    'message' => 'Contraseña incorrecta'
+                ], 401);
+            }
+
             if (!empty($user->deleted_at)) {
-                return response()->json(['error' => 'Usuario se encuenra eliminado'], 404);
+                return response()->json([
+                    'status' => 'user_deleted',
+                    'message' => 'Usuario se encuenra eliminado'
+                ], 404);
             }
 
             if ($user->estatus == 0) {
-                return response()->json(['error' => 'Usuario inactivo, contactar al administrador'], 403);
+                return response()->json([
+                    'status' => 'user_inactive',
+                    'message' => 'Usuario inactivo, contactar al administrador'
+                ], 403);
             }
 
             if ($user->bloqueo == 1) {
-                return response()->json(['error' => 'Usuario bloqueado, contactar al administrador'], 403);
+                return response()->json([
+                    'status' => 'user_locked',
+                    'message' => 'Usuario bloqueado, contactar al administrador'
+                ], 403);
             }
 
-            // Validar contraseña usando bcrypt
-            if (!Hash::check($request->password, $user->password)) {
-                return response()->json(['error' => 'Contraseña incorrecta'], 401);
+
+            if (!empty($user->remember_token) && (!isset($request->confirmar) || $request->confirmar != 'true')) {
+                return response()->json([
+                    'status' => 'active_token',
+                    'message' => 'Hay una sesión activa. Deseas cerrarla?'
+                ], 403);
             }
 
             // Generar token JWT
+            if ((isset($request->confirmar) && $request->confirmar == 'true') || empty($user->remember_token)) {
+                if (!empty($user->remember_token)) {
 
-            $token = JWTAuth::fromUser($user);
+                    try {
+                        JWTAuth::setToken($user->remember_token)->invalidate();
+                    } catch (TokenInvalidException | TokenExpiredException $e) {
+                        // El token ya no es válido, no pasa nada
+                    } catch (\Exception $e) {
+                        // Otros errores (por ejemplo, formato incorrecto)
+                        // Puedes loguearlo si quieres:
+                        // Log::warning('Error al invalidar token: '.$e->getMessage());
+                    }
 
-            if (($user->remember_token == null || $user->remember_token == '') || $request->flag_inicio_sesion == 1) {
+
+
+                    //JWTAuth::invalidate($user->remember_token);
+                    //$user->remember_token = null;
+                }
+                $token = JWTAuth::fromUser($user);
                 $user->remember_token = $token;
                 $user->save();
             }
-
             $ttlseconds = JWTAuth::factory()->getTTL() * 60;
 
             $user = $this->parsearLogin($user);
@@ -74,7 +115,7 @@ class LoginController extends Controller
                     'email' => $user->email ?? null,
                     'name' => trim(($user->nombre ?? '') . ' ' . ($user->apellido ?? '')),
                     'tipo_usuario' => $user->tipouser ?? null,
-                    'remember_token' => $user->remember_token ?? null,
+                    //'remember_token' => $user->remember_token ?? null,
                     'companies' => $user->Companies ?? [],
                 ]
             ]);
